@@ -38,7 +38,7 @@ for (const version of [1, 2] satisfies Version[]) {
       await until(() => {
         const spans = mcpd.trace(text)
         return (
-          of(spans, 'model_generation', 'model_call').length >= answers &&
+          of(spans, 'model_generation', 'chat stub-1').length >= answers &&
           spans.every((span) => span.end_time)
         )
       }, `the trace of ${text}`)
@@ -63,7 +63,7 @@ for (const version of [1, 2] satisfies Version[]) {
         assert.equal(correlation.service_name, 'opencode')
       }
 
-      const [first, second, third] = of(spans, 'model_generation', 'model_call') as [
+      const [first, second, third] = of(spans, 'model_generation', 'chat stub-1') as [
         WireSpan,
         WireSpan,
         WireSpan,
@@ -112,7 +112,7 @@ for (const version of [1, 2] satisfies Version[]) {
       const second = await run('[hello] Two.', 1, first.id)
       assert.notEqual(first.spans[0]?.trace_id, second.spans[0]?.trace_id)
       assert.equal(second.spans[0]?.correlation.thread_id, first.id)
-      const call = only(of(second.spans, 'model_generation', 'model_call'))
+      const call = only(of(second.spans, 'model_generation', 'chat stub-1'))
       const { messages } = call.input as { messages: unknown[] }
       assert.equal(messages.length, 4, 'the first call of a turn holds the full prompt')
     })
@@ -142,7 +142,7 @@ for (const version of [1, 2] satisfies Version[]) {
     test('records the error of a model call', async () => {
       const { spans } = await run('[refused] No.', 1)
       const root = only(spans.filter((span) => span.is_root))
-      const call = only(of(spans, 'model_generation', 'model_call'))
+      const call = only(of(spans, 'model_generation', 'chat stub-1'))
       assert.equal(root.status, 'error')
       assert.equal(call.status, 'error')
       assert.match(call.error?.message ?? '', /the stub refuses this prompt/)
@@ -164,14 +164,14 @@ for (const version of [1, 2] satisfies Version[]) {
       const id = await host.session(folder)
       await host.prompt(id, '[slow] Count.')
       await until(
-        () => of(mcpd.trace('[slow] Count.'), 'model_generation', 'model_call').length > 0,
+        () => of(mcpd.trace('[slow] Count.'), 'model_generation', 'chat stub-1').length > 0,
         'the model call',
       )
       await host.interrupt(id)
       await until(() => mcpd.trace('[slow] Count.').every((span) => span.end_time), 'the end of the turn')
       const spans = mcpd.trace('[slow] Count.')
       assert.equal(spans.find((span) => span.is_root)?.status, 'cancelled')
-      assert.equal(only(of(spans, 'model_generation', 'model_call')).status, 'cancelled')
+      assert.equal(only(of(spans, 'model_generation', 'chat stub-1')).status, 'cancelled')
     })
 
     test('marks a command that someone stops', async () => {
@@ -198,7 +198,8 @@ for (const version of [1, 2] satisfies Version[]) {
           texts.every((text) => {
             const spans = mcpd.trace(text)
             return (
-              of(spans, 'model_generation', 'model_call').length === 2 && spans.every((span) => span.end_time)
+              of(spans, 'model_generation', 'chat stub-1').length === 2 &&
+              spans.every((span) => span.end_time)
             )
           }),
         'both traces',
@@ -256,9 +257,9 @@ for (const version of [1, 2] satisfies Version[]) {
           'the second trace',
         )
         const first = mcpd.trace('[parallel] First.')
-        assert.equal(of(first, 'model_generation', 'model_call').length, 2)
+        assert.equal(of(first, 'model_generation', 'chat stub-1').length, 2)
         assert.equal(first.find((span) => span.is_root)?.output, 'Both commands ran.')
-        assert.equal(of(mcpd.trace('[hello] Second.'), 'model_generation', 'model_call').length, 1)
+        assert.equal(of(mcpd.trace('[hello] Second.'), 'model_generation', 'chat stub-1').length, 1)
       })
     }
   })
@@ -323,11 +324,11 @@ for (const version of [1, 2] satisfies Version[]) {
       const host = await start(t, { endpoint: mcpd.url, content: false })
       const id = await host.session(host.folder('shop-site'))
       for (const text of ['[edit] Keep this secret.', '[missing] And this.']) {
-        const calls = of(mcpd.spans(), 'model_generation', 'model_call').length
+        const calls = of(mcpd.spans(), 'model_generation', 'chat stub-1').length
         await host.prompt(id, text)
         await until(
           () =>
-            of(mcpd.spans(), 'model_generation', 'model_call').length > calls + 1 &&
+            of(mcpd.spans(), 'model_generation', 'chat stub-1').length > calls + 1 &&
             mcpd.spans().every((span) => span.end_time),
           'the turn',
         )
@@ -338,7 +339,7 @@ for (const version of [1, 2] satisfies Version[]) {
         assert.ok(!sent.includes(text), `${text} was sent`)
       const spans = mcpd.spans()
       assert.ok(spans.every((span) => span.input === undefined && span.output === undefined))
-      assert.equal(of(spans, 'model_generation', 'model_call')[0]?.usage?.input_tokens, 1000)
+      assert.equal(of(spans, 'model_generation', 'chat stub-1')[0]?.usage?.input_tokens, 1000)
       assert.equal(only(spans.filter((span) => span.name === 'read')).status, 'error')
     })
   })
