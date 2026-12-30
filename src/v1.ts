@@ -31,8 +31,7 @@ export async function server(input: PluginInput, options: PluginOptions = {}): P
       .catch(() => undefined)
   }
   const { client, content, close } = connect(options, undefined, warn)
-  const folder = input.worktree && input.worktree !== '/' ? input.worktree : input.directory
-  const recorder = new Recorder(new Tracker(client, new Project(folder), content))
+  const recorder = new Recorder(new Tracker(client, new Project(input.directory), content))
   /** A fault of the plugin must never reach opencode. */
   const guard = async (work: () => void) => {
     try {

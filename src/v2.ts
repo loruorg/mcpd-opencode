@@ -29,10 +29,7 @@ interface Extra {
 
 export async function setup(ctx: Context): Promise<() => Promise<void>> {
   const { client, content, close } = connect(ctx.options, ctx.app.version, warn)
-  const { directory, project } = ctx.location
-  // Outside a repository, opencode names the root of the disk as the project.
-  const folder = directory.startsWith(`${project.directory}/`) ? project.directory : directory
-  const tracker = new Tracker(client, new Project(folder), content)
+  const tracker = new Tracker(client, new Project(ctx.location.directory), content)
   const recorder = new Recorder(tracker)
   const stop = new AbortController()
 
@@ -293,29 +290,31 @@ class Recorder {
         this.#session(sessionID).session.toolEnd(id, {
           at,
           ...(content ? { output: result(content, metadata) } : {}),
-          failure: failure(error),
+          // A command that someone stops ends as an error with this mark.
+          failure: { ...failure(error), ...(metadata?.interrupted === true ? { cancelled: true } : {}) },
         })
         return
       }
       case 'session.compaction.started':
         this.#session(event.data.sessionID).extra.compaction = at
         return
-      case 'session.compaction.ended': {
-        const { sessionID, model, cost, tokens, text, reason } = event.data
-        const { session, extra } = this.#session(sessionID)
-        if (tokens) extra.expected.push(count(tokens))
-        const used = model ?? extra.model
+      case 'session.compaction.ended':
+      case 'session.compaction.failed': {
+        const { data } = event
+        const { session, extra } = this.#session(data.sessionID)
+        if (data.tokens) extra.expected.push(count(data.tokens))
+        const used = ('model' in data ? data.model : undefined) ?? extra.model
         if (used)
           session.aside('compaction', {
             from: extra.compaction ?? at,
             at,
             model: used.id,
             provider: used.providerID,
-            cost,
-            tokens,
-            output: text,
-            finish: reason,
+            cost: data.cost,
+            tokens: data.tokens,
+            ...('text' in data ? { output: data.text } : { failure: failure(data.error) }),
           })
+        delete extra.compaction
         return
       }
       case 'session.usage.updated': {

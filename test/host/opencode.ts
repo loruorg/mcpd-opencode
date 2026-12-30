@@ -1,6 +1,15 @@
 // Runs a real opencode server of either version, in a home folder of its own.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -24,6 +33,10 @@ const PASSWORD = 'test'
 /** This folder, or the package that a user names, such as `github:loruorg/mcpd-opencode`. */
 const plugin = process.env.OPENCODE_PLUGIN ?? resolve(import.meta.dirname, '../..')
 
+/** What opencode 1 installs in the config folder of a new home. One download is enough for all tests. */
+const installed = mkdtempSync(join(tmpdir(), 'opencode-mcpd-installed-'))
+process.once('exit', () => rmSync(installed, { recursive: true, force: true }))
+
 export async function startOpencode(
   version: Version,
   model: string,
@@ -35,6 +48,7 @@ export async function startOpencode(
   const home = realpathSync(mkdtempSync(join(tmpdir(), `opencode-mcpd-${version}-`)))
   const config = join(home, '.config', 'opencode')
   mkdirSync(config, { recursive: true })
+  if (version === 1) cpSync(installed, config, { recursive: true })
   writeFileSync(join(config, 'opencode.json'), JSON.stringify(configuration(version, model, options)))
 
   const port = await freePort()
@@ -105,15 +119,22 @@ export async function startOpencode(
       return folder
     },
     session: async (folder) => {
+      // The first session of opencode 1 waits for that install.
+      const limit = 240_000
       const made =
         version === 2
           ? (
-              (await call('POST', '/api/session', { location: { directory: folder } })) as {
+              (await call('POST', '/api/session', { location: { directory: folder } }, limit)) as {
                 data: { id: string }
               }
             ).data
-          : ((await call('POST', `/session?directory=${encodeURIComponent(folder)}`, {})) as { id: string })
+          : ((await call('POST', `/session?directory=${encodeURIComponent(folder)}`, {}, limit)) as {
+              id: string
+            })
       folders.set(made.id, folder)
+      if (version === 1 && !existsSync(join(installed, 'node_modules')))
+        for (const name of ['node_modules', 'package.json', 'package-lock.json'])
+          cpSync(join(config, name), join(installed, name), { recursive: true })
       return made.id
     },
     prompt: async (session, text, delivery) => {

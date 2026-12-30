@@ -113,7 +113,13 @@ export async function startStub(port = 0): Promise<Stub> {
       return
     }
     const names = new Set((body.tools ?? []).map((tool) => tool.function.name))
-    const reply = names.size ? script(tag, round, names) : { text: 'A stub title' }
+    // opencode asks for a summary with these headings when it shortens a session.
+    const summary = textOf(body.messages.at(-1) ?? { role: 'user' }).includes('## Objective')
+    const reply = summary
+      ? { text: '## Objective\n- Greet the user.' }
+      : names.size
+        ? script(tag, round, names)
+        : { text: 'A stub title' }
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const write = (choices: unknown[], extra = {}) =>
       res.write(

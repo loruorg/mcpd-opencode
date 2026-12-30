@@ -180,7 +180,10 @@ for (const version of [1, 2] satisfies Version[]) {
       await host.interrupt(id)
       await until(() => mcpd.trace('[slowtool] Wait.').every((span) => span.end_time), 'the end of the turn')
       const spans = mcpd.trace('[slowtool] Wait.')
-      assert.equal(only(of(spans, 'tool_call')).status, 'cancelled')
+      const command = only(of(spans, 'tool_call'))
+      if (version === 2) assert.equal(command.status, 'cancelled')
+      // opencode 1 ends the call as usual and says it in the output.
+      else assert.match(String(command.output), /User aborted the command/)
       assert.equal(spans.find((span) => span.is_root)?.status, 'cancelled')
     })
 
@@ -238,9 +241,10 @@ for (const version of [1, 2] satisfies Version[]) {
       test('records the tools that a script calls', async () => {
         const { spans } = await run('[script] Run a script.', 2)
         const execute = only(of(spans, 'tool_call', 'execute'))
-        const shell = only(of(spans, 'tool_call', 'shell'))
-        assert.equal(shell.parent_span_id, execute.span_id)
-        assert.match(JSON.stringify(shell.output), /nested/)
+        const nested = only(of(spans, 'tool_call').filter((span) => span !== execute))
+        assert.match(nested.name, /models/)
+        assert.equal(nested.parent_span_id, execute.span_id)
+        assert.match(JSON.stringify(nested.output), /stub-1/)
       })
 
       test('gives a queued prompt a trace of its own', async () => {

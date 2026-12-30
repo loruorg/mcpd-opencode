@@ -22,6 +22,7 @@ test('reads the branch of a repository, a folder in it, a worktree and a detache
   const project = new Project(main)
   assert.equal(project.folder, 'main')
   assert.equal(project.branch(), 'topic/one')
+  assert.equal(new Project(join(main, 'src')).folder, 'main')
   assert.equal(new Project(join(main, 'src')).branch(), 'topic/one')
 
   git(main, 'commit', '-q', '--allow-empty', '-m', 'first')
@@ -35,5 +36,6 @@ test('reads the branch of a repository, a folder in it, a worktree and a detache
 test('a folder without git has no branch', () => {
   const plain = join(folder, 'plain')
   mkdirSync(plain)
+  assert.equal(new Project(plain).folder, 'plain')
   assert.equal(new Project(plain).branch(), undefined)
 })
