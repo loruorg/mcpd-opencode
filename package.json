@@ -47,7 +47,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "node --test 'test/*.test.ts'",
-    "test:opencode": "node --test --test-concurrency=1 'test/opencode/*.test.ts'"
+    "test:opencode": "node --test test/host/opencode.test.ts"
   },
   "dependencies": {
     "mcpd-sdk": "^0.2.0"

@@ -1,0 +1,184 @@
+// Runs a real opencode server of either version, in a home folder of its own.
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+export type Version = 1 | 2
+
+export interface Opencode {
+  /** Makes a folder with a git repository on the branch `topic/one`. */
+  folder: (name: string) => string
+  session: (folder: string) => Promise<string>
+  prompt: (session: string, text: string, delivery?: 'steer' | 'queue') => Promise<void>
+  interrupt: (session: string) => Promise<void>
+  log: () => string
+  /** Stops the server as a user does, and gives the time that took. */
+  stop: () => Promise<number>
+}
+
+const PASSWORD = 'test'
+const plugin = resolve(import.meta.dirname, '../..')
+
+export async function startOpencode(
+  version: Version,
+  model: string,
+  options: Record<string, unknown>,
+  env: Record<string, string> = {},
+): Promise<Opencode> {
+  const binary = process.env[`OPENCODE_${version}`]
+  if (!binary) throw new Error(`Set OPENCODE_${version} to the path of an opencode ${version} binary`)
+  const home = realpathSync(mkdtempSync(join(tmpdir(), `opencode-mcpd-${version}-`)))
+  const config = join(home, '.config', 'opencode')
+  mkdirSync(config, { recursive: true })
+  writeFileSync(join(config, 'opencode.json'), JSON.stringify(configuration(version, model, options)))
+
+  const port = await freePort()
+  const child = spawn(binary, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
+    cwd: home,
+    env: {
+      PATH: process.env.PATH ?? '',
+      TMPDIR: process.env.TMPDIR ?? '/tmp',
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, '.config'),
+      XDG_DATA_HOME: join(home, '.local', 'share'),
+      XDG_CACHE_HOME: join(home, '.cache'),
+      XDG_STATE_HOME: join(home, '.local', 'state'),
+      OPENCODE_PASSWORD: PASSWORD,
+      OPENCODE_SERVER_PASSWORD: PASSWORD,
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+      OPENCODE_DISABLE_MODELS_FETCH: '1',
+      ...env,
+    },
+    stdio: ['ignore', 'ignore', 'ignore'],
+  })
+  const url = `http://127.0.0.1:${port}`
+  const folders = new Map<string, string>()
+
+  const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+    const response = await fetch(url + path, {
+      method,
+      headers: {
+        authorization: `Basic ${Buffer.from(`opencode:${PASSWORD}`).toString('base64')}`,
+        'content-type': 'application/json',
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    const text = await response.text()
+    if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}: ${text}`)
+    return text ? JSON.parse(text) : undefined
+  }
+  const at = (session: string) => `?directory=${encodeURIComponent(folders.get(session) ?? '')}`
+  await until(
+    () =>
+      call('GET', version === 2 ? '/api/session?limit=1' : '/session').then(
+        () => true,
+        () => false,
+      ),
+    'the server to answer',
+    60_000,
+  )
+
+  return {
+    folder: (name) => {
+      const folder = join(home, name)
+      mkdirSync(folder)
+      execFileSync('git', ['init', '-q', '-b', 'topic/one'], { cwd: folder })
+      return folder
+    },
+    session: async (folder) => {
+      const made =
+        version === 2
+          ? (
+              (await call('POST', '/api/session', { location: { directory: folder } })) as {
+                data: { id: string }
+              }
+            ).data
+          : ((await call('POST', `/session?directory=${encodeURIComponent(folder)}`, {})) as { id: string })
+      folders.set(made.id, folder)
+      return made.id
+    },
+    prompt: async (session, text, delivery) => {
+      if (version === 2)
+        await call('POST', `/api/session/${session}/prompt`, { text, ...(delivery ? { delivery } : {}) })
+      else
+        await call('POST', `/session/${session}/prompt_async${at(session)}`, {
+          parts: [{ type: 'text', text }],
+        })
+    },
+    interrupt: async (session) => {
+      if (version === 2) await call('POST', `/api/session/${session}/interrupt`)
+      else await call('POST', `/session/${session}/abort${at(session)}`)
+    },
+    log: () => readFileSync(join(home, '.local', 'share', 'opencode', 'log', 'opencode.log'), 'utf8'),
+    stop: async () => {
+      const from = Date.now()
+      await exit(child)
+      const took = Date.now() - from
+      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      return took
+    },
+  }
+}
+
+function configuration(version: Version, url: string, options: Record<string, unknown>) {
+  const model = { name: 'Stub', limit: { context: 100_000, output: 8_000 } }
+  return version === 2
+    ? {
+        model: 'stub/stub-1',
+        providers: {
+          stub: {
+            package: '@opencode/ai/providers/openai-compatible',
+            settings: { baseURL: `${url}/v1`, apiKey: 'none' },
+            models: {
+              'stub-1': { ...model, cost: { input: 2, output: 10, cache: { read: 0.2, write: 0 } } },
+            },
+          },
+        },
+        permissions: [{ action: '*', resource: '*', effect: 'allow' }],
+        plugins: [{ package: plugin, options }],
+      }
+    : {
+        model: 'stub/stub-1',
+        provider: {
+          stub: {
+            npm: '@ai-sdk/openai-compatible',
+            options: { baseURL: `${url}/v1`, apiKey: 'none' },
+            models: {
+              'stub-1': { ...model, tool_call: true, cost: { input: 2, output: 10, cache_read: 0.2 } },
+            },
+          },
+        },
+        permission: 'allow',
+        plugin: [[plugin, options]],
+      }
+}
+
+function freePort(): Promise<number> {
+  return new Promise((done, fail) => {
+    const server = createServer()
+    server.once('error', fail)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo
+      server.close(() => done(port))
+    })
+  })
+}
+
+function exit(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null) return Promise.resolve()
+  return new Promise((done) => {
+    child.once('exit', () => done())
+    child.kill('SIGINT')
+  })
+}
+
+export async function until(test: () => boolean | Promise<boolean>, what: string, limit = 30_000) {
+  const end = Date.now() + limit
+  while (!(await test())) {
+    if (Date.now() > end) throw new Error(`Waited ${limit} ms for ${what}`)
+    await new Promise((done) => setTimeout(done, 50))
+  }
+}
