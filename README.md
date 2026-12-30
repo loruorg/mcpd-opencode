@@ -89,8 +89,8 @@ it one with `opencode service set env MCPD_API_KEY <key>`.
   can filter the runs by them.
 - Each model call: the model, the provider, the answer with its reasoning, the tokens with the cached and the reasoning
   tokens, the cost, the time to the first token, the stop reason and the sampling settings.
-- The first model call of a prompt holds the system prompt, the names of the tools and all messages. A later call holds
-  the messages that are new and the number of messages before them.
+- The first model call of a prompt holds the system prompt and all messages, and in opencode 2 the names of the tools. A
+  later call holds the messages that are new and the number of messages before them.
 - Each tool call: its input, its output or its error, the exit code of a command and the patch of a changed file.
 - A sub-agent, under the tool call that started it.
 - A prompt that you stop is `cancelled`. A step that fails is an error with its message.
@@ -98,8 +98,8 @@ it one with `opencode service set env MCPD_API_KEY <key>`.
 The prompts of an opencode session have the same thread id, so mcpd shows the session as one conversation. The cost is
 the one that opencode calculates. When opencode has no price for a model, mcpd uses its own price book.
 
-opencode 2 also reports the call that names a session and the tools that a Code Mode script calls. opencode 1 does not
-report the call that names a session, so it is not in the trace.
+opencode 2 also reports the call that names a session and the tools that a Code Mode script calls. opencode 1 reports
+neither, so its traces do not have them.
 
 Pictures and other files in a prompt are named and not sent.
 
