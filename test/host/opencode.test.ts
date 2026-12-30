@@ -76,6 +76,7 @@ for (const version of [1, 2] satisfies Version[]) {
       assert.equal(first.usage?.input_details.cache_read, 400)
       assert.equal(first.usage?.output_details.reasoning, 10)
       assert.equal(first.cost?.total_cost.toFixed(5), '0.00178')
+      assert.equal(first.model_parameters?.max_tokens, 8_000)
       assert.deepEqual(first.attributes?.['gen_ai.response.finish_reasons'], ['tool-calls'])
       assert.equal(typeof first.attributes?.['mcpd.time_to_first_token_ms'], 'number')
       const prompt = first.input as { messages: { role: string; content: string }[] }
