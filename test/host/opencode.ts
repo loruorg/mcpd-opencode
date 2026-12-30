@@ -14,6 +14,7 @@ export interface Opencode {
   session: (folder: string) => Promise<string>
   prompt: (session: string, text: string, delivery?: 'steer' | 'queue') => Promise<void>
   interrupt: (session: string) => Promise<void>
+  compact: (session: string) => Promise<void>
   log: () => string
   /** Stops the server as a user does, and gives the time that took. */
   stop: () => Promise<number>
@@ -73,6 +74,9 @@ export async function startOpencode(
     return text ? JSON.parse(text) : undefined
   }
   const at = (session: string) => `?directory=${encodeURIComponent(folders.get(session) ?? '')}`
+  // Without this, a test that fails before it stops opencode would keep the test process alive.
+  child.unref()
+  process.once('exit', () => child.kill('SIGKILL'))
   const stop = async () => {
     const from = Date.now()
     await exit(child)
@@ -124,6 +128,14 @@ export async function startOpencode(
       if (version === 2) await call('POST', `/api/session/${session}/interrupt`)
       else await call('POST', `/session/${session}/abort${at(session)}`)
     },
+    compact: async (session) => {
+      if (version === 2) await call('POST', `/api/session/${session}/compact`, {})
+      else
+        await call('POST', `/session/${session}/summarize${at(session)}`, {
+          providerID: 'stub',
+          modelID: 'stub-1',
+        })
+    },
     log: () => readFileSync(join(home, '.local', 'share', 'opencode', 'log', 'opencode.log'), 'utf8'),
     stop,
   }
@@ -174,7 +186,7 @@ function freePort(): Promise<number> {
 }
 
 function exit(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null) return Promise.resolve()
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
   return new Promise((done) => {
     const force = setTimeout(() => child.kill('SIGKILL'), 20_000)
     child.once('exit', () => {

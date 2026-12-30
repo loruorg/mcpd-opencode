@@ -233,7 +233,7 @@ export class Session {
     if (turn.models.has(id)) return
     turn.settled = false
     turn.working = true
-    const step = this.#child('model_generation', input.name ?? 'model_call', input.at, {
+    const step = this.#child('model_generation', input.name ?? MODEL_CALL, input.at, {
       model: input.model,
       provider: input.provider,
       ...(input.variant ? { metadata: { variant: input.variant } } : {}),
@@ -283,7 +283,7 @@ export class Session {
     turn.settled = end.continues !== true
     const content = [...call.text.values()].join('\n\n')
     const reasoning = [...call.reasoning.values()].join('\n\n')
-    if (content) turn.answer = content
+    if (content && call.step.span.name === MODEL_CALL) turn.answer = content
     const output: Message = {
       role: 'assistant',
       content,
@@ -368,6 +368,9 @@ export class Session {
     turn.step.end(at, reason, turn.answer === undefined ? {} : { output: turn.answer })
   }
 }
+
+/** A call that answers the prompt. Others have the name of what they are for, such as `compaction`. */
+const MODEL_CALL = 'model_call'
 
 const FIRST_TOKEN = 'mcpd.time_to_first_token_ms'
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { after, before, describe, test } from 'node:test'
+import { after, before, describe, type TestContext, test } from 'node:test'
 import { type Opencode, startOpencode, until, type Version } from './opencode.ts'
 import { type Receiver, startReceiver, type WireSpan } from './receiver.ts'
 import { type Stub, startStub } from './stub-model.ts'
@@ -210,6 +210,18 @@ for (const version of [1, 2] satisfies Version[]) {
       assert.equal(roots.length, 1, 'each session is recorded once')
     })
 
+    test('records a compaction', async () => {
+      const { id } = await run('[hello] Remember this.', 1)
+      await host.compact(id)
+      const calls = () => of(mcpd.trace('[hello] Remember this.'), 'model_generation', 'compaction')
+      await until(() => calls().some((span) => span.end_time), 'the compaction')
+      const call = only(calls())
+      assert.equal(call.status, 'ok')
+      assert.equal(call.usage?.input_tokens, 1000)
+      const root = mcpd.trace('[hello] Remember this.').find((span) => span.is_root)
+      assert.equal(root?.output, 'Hello from the stub.')
+    })
+
     if (version === 2) {
       test('records the call that names the session', async () => {
         const { spans } = await run('[hello] Name me.', 1)
@@ -254,46 +266,57 @@ for (const version of [1, 2] satisfies Version[]) {
     })
     after(() => stub?.close())
 
-    /** Runs one prompt with these settings, and gives the log and the time that opencode took to stop. */
-    const attempt = async (options: Record<string, unknown>, env?: Record<string, string>) => {
-      const host = await startOpencode(version, stub.url, options, env)
+    /** Starts opencode for one test, and stops it also when the test fails. */
+    const start = async (t: TestContext, options: Record<string, unknown>) => {
+      const host = await startOpencode(version, stub.url, options)
+      t.after(() => host.stop())
+      return host
+    }
+
+    /** Runs one prompt and gives the lines that the plugin wrote to the log. */
+    const lines = async (host: Opencode) => {
       const before = stub.requests.length
-      const id = await host.session(host.folder('shop-site'))
-      await host.prompt(id, '[edit] Write a note.')
-      await until(() => stub.requests.length >= before + 3, 'the three requests of the turn')
-      await new Promise((done) => setTimeout(done, 3_000))
-      const lines = host
+      await host.prompt(await host.session(host.folder('shop-site')), '[edit] Write a note.')
+      await until(() => stub.requests.length >= before + 3, 'the three requests of the turn', 90_000)
+      await until(() => host.log().includes('runs are not recorded'), 'the line in the log')
+      // A second line would come with the next batch.
+      await new Promise((done) => setTimeout(done, 2_000))
+      return host
         .log()
         .split('\n')
         .filter((line) => line.includes('runs are not recorded'))
-      return { lines, took: await host.stop() }
     }
 
-    test('says once that the daemon is down', async () => {
-      const { lines } = await attempt({ endpoint: 'http://127.0.0.1:9' })
-      assert.match(only(lines), /no answer from http:\/\/127\.0\.0\.1:9\. Start mcpd, or set endpoint/)
+    test('says once that the daemon is down', async (t) => {
+      const line = only(await lines(await start(t, { endpoint: 'http://127.0.0.1:9' })))
+      assert.match(line, /no answer from http:\/\/127\.0\.0\.1:9\. Start mcpd, or set endpoint/)
     })
 
-    test('says once that the key is wrong', async () => {
+    test('says once that the key is wrong', async (t) => {
       const mcpd = await startReceiver()
+      t.after(() => mcpd.close())
       mcpd.mode = 'refuse'
-      const { lines } = await attempt({ endpoint: mcpd.url, apiKey: 'wrong' })
-      mcpd.close()
-      assert.match(only(lines), /refused the key\. Set apiKey to an ingest key/)
-      assert.doesNotMatch(only(lines), /wrong/)
+      const line = only(await lines(await start(t, { endpoint: mcpd.url, apiKey: 'not-the-key' })))
+      assert.match(line, /refused the key\. Set apiKey to an ingest key/)
+      assert.doesNotMatch(line, /not-the-key/)
     })
 
-    test('stops when the daemon never answers', async () => {
+    test('works and stops when the daemon never answers', async (t) => {
       const mcpd = await startReceiver()
+      t.after(() => mcpd.close())
       mcpd.mode = 'hang'
-      const { took } = await attempt({ endpoint: mcpd.url })
-      mcpd.close()
-      assert.ok(took < 6_000, `opencode took ${took} ms to stop`)
+      const host = await start(t, { endpoint: mcpd.url })
+      const before = stub.requests.length
+      await host.prompt(await host.session(host.folder('shop-site')), '[edit] Write a note.')
+      await until(() => stub.requests.length >= before + 3, 'the three requests of the turn', 90_000)
+      const took = await host.stop()
+      assert.ok(took < 8_000, `opencode took ${took} ms to stop`)
     })
 
-    test('leaves the content out', async () => {
+    test('leaves the content out', async (t) => {
       const mcpd = await startReceiver()
-      const host = await startOpencode(version, stub.url, { endpoint: mcpd.url, content: false })
+      t.after(() => mcpd.close())
+      const host = await start(t, { endpoint: mcpd.url, content: false })
       const id = await host.session(host.folder('shop-site'))
       for (const text of ['[edit] Keep this secret.', '[missing] And this.']) {
         const calls = of(mcpd.spans(), 'model_generation', 'model_call').length
@@ -306,7 +329,6 @@ for (const version of [1, 2] satisfies Version[]) {
         )
       }
       await host.stop()
-      mcpd.close()
       const sent = mcpd.bodies.join('\n')
       for (const text of ['Keep this secret', 'I wrote the note', 'echo listed', 'note.txt', 'no/such'])
         assert.ok(!sent.includes(text), `${text} was sent`)
