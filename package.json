@@ -1,0 +1,62 @@
+{
+  "name": "opencode-mcpd",
+  "version": "0.1.0",
+  "description": "opencode plugin that records each prompt as a trace: model calls, tool calls, file edits, shell output, sub-agents, tokens and cost. Self-hosted or hosted mcpd.",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "mcpd",
+    "tracing",
+    "observability",
+    "llm-observability",
+    "coding-agent",
+    "ai-agents",
+    "opentelemetry",
+    "cost-tracking",
+    "self-hosted"
+  ],
+  "homepage": "https://mcpd.sh/integrations/opencode",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/loruorg/mcpd-opencode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/loruorg/mcpd-opencode/issues",
+    "email": "hi@mcpd.sh"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "mcpd",
+    "email": "hi@mcpd.sh",
+    "url": "https://mcpd.sh"
+  },
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "opencode": ">=1.18.29"
+  },
+  "scripts": {
+    "check": "tsc",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "node --test 'test/*.test.ts'",
+    "test:opencode": "node --test --test-concurrency=1 'test/opencode/*.test.ts'"
+  },
+  "dependencies": {
+    "mcpd-sdk": "^0.2.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.0",
+    "@opencode-ai/plugin": "1.19.6",
+    "@opencode/plugin": "2.7.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
