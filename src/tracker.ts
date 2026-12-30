@@ -391,6 +391,10 @@ export class Tracker {
     return new Step(this, parent, kind, name, at, fields)
   }
 
+  has(id: string): boolean {
+    return this.#sessions.has(id)
+  }
+
   session(id: string): Session {
     const known = this.#sessions.get(id)
     // The map keeps the order of use, so the first key is the session that was idle for longest.

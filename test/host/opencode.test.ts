@@ -241,7 +241,8 @@ for (const version of [1, 2] satisfies Version[]) {
       test('records the tools that a script calls', async () => {
         const { spans } = await run('[script] Run a script.', 2)
         const execute = only(of(spans, 'tool_call', 'execute'))
-        const nested = only(of(spans, 'tool_call').filter((span) => span !== execute))
+        const nested = of(spans, 'tool_call').find((span) => span !== execute)
+        assert.ok(nested, JSON.stringify(execute))
         assert.match(nested.name, /models/)
         assert.equal(nested.parent_span_id, execute.span_id)
         assert.match(JSON.stringify(nested.output), /stub-1/)

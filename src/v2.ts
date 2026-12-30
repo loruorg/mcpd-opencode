@@ -11,6 +11,11 @@ import { type Failure, type Session, type Tokens, Tracker } from './tracker.ts'
 type Context = Parameters<Plugin.Plugin['setup']>[0]
 type HostEvent = ReturnType<Context['event']['subscribe']> extends AsyncIterable<infer E> ? E : never
 
+interface Place {
+  readonly directory: string
+  readonly workspaceID?: string | undefined
+}
+
 /** What only version 2 of opencode needs to know about a session. */
 interface Extra {
   inbox: Map<string, { text: string; synthetic: boolean }>
@@ -30,7 +35,7 @@ interface Extra {
 export async function setup(ctx: Context): Promise<() => Promise<void>> {
   const { client, content, close } = connect(ctx.options, ctx.app.version, warn)
   const tracker = new Tracker(client, new Project(ctx.location.directory), content)
-  const recorder = new Recorder(tracker)
+  const recorder = new Recorder(tracker, ctx.location)
   const stop = new AbortController()
 
   await ctx.session.hook('context', (event) => guard(() => recorder.context(event)))
@@ -84,10 +89,25 @@ const NOTHING = { tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0,
 
 class Recorder {
   readonly #tracker: Tracker
+  readonly #here: Place
   readonly #extras = new WeakMap<Session, Extra>()
 
-  constructor(tracker: Tracker) {
+  constructor(tracker: Tracker, here: Place) {
     this.#tracker = tracker
+    this.#here = here
+  }
+
+  /**
+   * opencode runs the plugin once for each open folder and gives each one the events of all of them.
+   * Some events name no folder, and those count for the sessions that were seen here before.
+   */
+  #concerns(event: HostEvent): boolean {
+    const { location } = event
+    if (location) {
+      const workspace = 'workspaceID' in location ? location.workspaceID : undefined
+      return location.directory === this.#here.directory && workspace === this.#here.workspaceID
+    }
+    return 'sessionID' in event.data && this.#tracker.has(String(event.data.sessionID))
   }
 
   #session(id: string): { session: Session; extra: Extra } {
@@ -159,6 +179,7 @@ class Recorder {
   }
 
   event(event: HostEvent): void {
+    if (!this.#concerns(event)) return
     const at = event.created
     switch (event.type) {
       case 'session.created': {
