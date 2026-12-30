@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check
+      - run: npm test
+      - run: npm pack --dry-run
+
+  opencode:
+    name: opencode ${{ matrix.one }} and ${{ matrix.two }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest release that the README names, and the newest one that was tested.
+          - { one: 1.18.29, two: 2.7.0 }
+          - { one: 1.19.6, two: latest }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: npm install --prefix "$RUNNER_TEMP/opencode" opencode-linux-x64@${{ matrix.one }} @opencode/cli-linux-x64@${{ matrix.two }}
+      - run: npm run test:opencode
+        env:
+          OPENCODE_1: ${{ runner.temp }}/opencode/node_modules/opencode-linux-x64/bin/opencode
+          OPENCODE_2: ${{ runner.temp }}/opencode/node_modules/@opencode/cli-linux-x64/bin/opencode

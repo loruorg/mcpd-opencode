@@ -57,9 +57,10 @@ export async function startOpencode(
   const url = `http://127.0.0.1:${port}`
   const folders = new Map<string, string>()
 
-  const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+  const call = async (method: string, path: string, body?: unknown, limit = 60_000): Promise<unknown> => {
     const response = await fetch(url + path, {
       method,
+      signal: AbortSignal.timeout(limit),
       headers: {
         authorization: `Basic ${Buffer.from(`opencode:${PASSWORD}`).toString('base64')}`,
         'content-type': 'application/json',
@@ -78,8 +79,9 @@ export async function startOpencode(
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     return took
   }
+  // A request that arrives while opencode 1 starts can stay without an answer.
   const up = () =>
-    call('GET', version === 2 ? '/api/session?limit=1' : '/global/health').then(
+    call('GET', version === 2 ? '/api/session?limit=1' : '/global/health', undefined, 1_000).then(
       () => true,
       () => false,
     )
@@ -173,7 +175,11 @@ function freePort(): Promise<number> {
 function exit(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null) return Promise.resolve()
   return new Promise((done) => {
-    child.once('exit', () => done())
+    const force = setTimeout(() => child.kill('SIGKILL'), 20_000)
+    child.once('exit', () => {
+      clearTimeout(force)
+      done()
+    })
     child.kill('SIGINT')
   })
 }
