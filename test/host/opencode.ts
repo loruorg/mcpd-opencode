@@ -20,7 +20,8 @@ export interface Opencode {
 }
 
 const PASSWORD = 'test'
-const plugin = resolve(import.meta.dirname, '../..')
+/** This folder, or the package that a user names, such as `github:loruorg/mcpd-opencode`. */
+const plugin = process.env.OPENCODE_PLUGIN ?? resolve(import.meta.dirname, '../..')
 
 export async function startOpencode(
   version: Version,
