@@ -9,7 +9,7 @@ const model = { model: 'm', provider: 'p' }
 function setup(content = true) {
   const sink = new RecordingSink()
   const client = new Mcpd({ sink, project: 'shop', capturePayloads: content, flushOnExit: false })
-  const tracker = new Tracker(client, new Project('/work/site'), content)
+  const tracker = new Tracker('agent', client, new Project('/work/site'), content)
   const spans = async (): Promise<Span[]> => {
     await client.flush()
     return [...new Map(sink.spans.map((span) => [span.spanId, span])).values()]
@@ -92,4 +92,48 @@ test('without content, an error gives its class only', async () => {
   const all = await spans()
   assert.ok(!JSON.stringify(all).includes('private'))
   assert.equal(all.find((span) => span.kind === 'tool_call')?.error?.message, 'tool.execution')
+})
+
+test('a turn whose call failed and was repeated is not a failed turn', async () => {
+  const { tracker, spans } = setup()
+  const session = tracker.session('s')
+  session.prompt({ at: 1_000, text: 'first' })
+  session.modelStart('a', { at: 1_100, ...model })
+  session.modelEnd('a', { at: 1_200, failure: { kind: 'error', message: 'overloaded' } })
+  session.fail({ kind: 'error', message: 'overloaded' })
+  session.modelStart('b', { at: 1_300, ...model })
+  session.modelEnd('b', { at: 1_400 })
+  session.end(1_500)
+  assert.deepEqual(
+    (await spans()).map((span) => span.status),
+    ['ok', 'error', 'ok'],
+  )
+})
+
+test('a call beside no turn has a trace that ends', async () => {
+  const { tracker, spans } = setup()
+  tracker.session('s').aside('compaction', { from: 1_000, at: 2_000, ...model })
+  const all = await spans()
+  assert.equal(all.length, 2)
+  assert.ok(all.every((span) => span.endTime))
+})
+
+test('a session of another process belongs to its step', async () => {
+  const { tracker, spans } = setup()
+  const parent = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) }
+  const session = tracker.session('child')
+  session.startedElsewhere(parent, 'main')
+  session.prompt({ at: 1_000, text: 'task' })
+  session.toolStart('one', { at: 1_100, name: 'bash' })
+  const tool = session.place
+  session.toolStart('two', { at: 1_200, name: 'bash' })
+  const both = session.place
+  session.end(2_000)
+  const [root, first] = await spans()
+  assert.equal(root?.traceId, parent.traceId)
+  assert.equal(root?.parentSpanId, parent.spanId)
+  assert.equal(root?.isRoot, false)
+  assert.equal(root?.correlation.threadId, 'main')
+  assert.equal(tool?.spanId, first?.spanId)
+  assert.equal(both?.spanId, root?.spanId, 'with two tools at work, the turn is the parent')
 })

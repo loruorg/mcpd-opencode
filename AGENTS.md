@@ -7,3 +7,5 @@
   `import type`.
 - Nothing may throw into opencode, wait for the network in a hook or write to the terminal of opencode 1.
 - A change of what is recorded needs a test in `test/host/opencode.test.ts`, which runs the real opencode 1 and 2.
+- `tracker.ts`, `prompt.ts`, `project.ts` and `client.ts` are the same files in
+  [mcpd-pi](https://github.com/loruorg/mcpd-pi). Change both.

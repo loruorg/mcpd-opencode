@@ -3,12 +3,18 @@ import { newSpanId, newTraceId } from 'mcpd-sdk'
 import type { Project } from './project.ts'
 import { type Message, type Prompt, PromptHistory } from './prompt.ts'
 
-/** Tokens as opencode counts them: `input` leaves the cached tokens out, `output` the reasoning. */
+/** `input` leaves the cached tokens out, and `output` leaves the reasoning out. */
 export interface Tokens {
   input: number
   output: number
   reasoning: number
   cache: { read: number; write: number }
+}
+
+/** A step of this trace, or of the process that started this one. */
+export interface Parent {
+  traceId: string
+  spanId: string
 }
 
 export interface Failure {
@@ -29,7 +35,7 @@ class Step {
 
   constructor(
     tracker: Tracker,
-    parent: Step | undefined,
+    parent: Parent | undefined,
     kind: SpanKind,
     name: string,
     at: number,
@@ -38,9 +44,9 @@ class Step {
     this.#tracker = tracker
     const startTime = time(at)
     this.span = {
-      traceId: parent?.span.traceId ?? newTraceId(),
+      traceId: parent?.traceId ?? newTraceId(),
       spanId: newSpanId(),
-      ...(parent ? { parentSpanId: parent.span.spanId } : {}),
+      ...(parent ? { parentSpanId: parent.spanId } : {}),
       kind,
       name,
       startTime,
@@ -52,6 +58,14 @@ class Step {
       ...fields,
     }
     this.save()
+  }
+
+  get traceId(): string {
+    return this.span.traceId
+  }
+
+  get spanId(): string {
+    return this.span.spanId
   }
 
   get open(): boolean {
@@ -93,11 +107,17 @@ class Step {
   }
 }
 
+interface ToolRequest {
+  id: string
+  name: string
+  arguments?: unknown
+}
+
 interface ModelCall {
   step: Step
   text: Map<string, string>
   reasoning: Map<string, string>
-  calls: { id: string; name: string; arguments?: unknown }[]
+  calls: ToolRequest[]
   retries: { attempt: number; error: string }[]
 }
 
@@ -108,7 +128,7 @@ interface Turn {
   tools: Map<string, { step: Step; call: ModelCall | undefined }>
   /** The model has given its last answer, so the next prompt is a new turn. */
   settled: boolean
-  /** Work goes on. opencode can say more than once that it stopped, and only the first time counts. */
+  /** Work goes on. The host can say more than once that it stopped, and only the first time counts. */
   working: boolean
   answer?: string
   failure?: Failure | undefined
@@ -130,16 +150,18 @@ export interface ModelEnd {
   finish?: string | undefined
   /** More calls follow, because the model asked for tools. */
   continues?: boolean
+  /** The tools that the model asked for, when `toolStart` does not name the call. */
+  calls?: ToolRequest[]
   failure?: Failure | undefined
 }
 
-/** One opencode session, as a sequence of turns. A turn is a prompt and all work that answers it. */
+/** One session of the agent, as a sequence of turns. A turn is a prompt and all work that answers it. */
 export class Session {
   readonly id: string
   /** The conversation a session belongs to: its own, or that of the session that started it. */
   conversation: string
   agent: string | undefined
-  #parent: Step | undefined
+  #parent: Parent | undefined
   #turn: Turn | undefined
   readonly #tracker: Tracker
 
@@ -163,9 +185,23 @@ export class Session {
     this.conversation = parent.conversation
   }
 
+  /** Record this session under a step of another process. */
+  startedElsewhere(parent: Parent, conversation: string): void {
+    this.#parent = parent
+    this.conversation = conversation
+  }
+
+  /** Where a process that this session starts now belongs: the tool that runs, or the turn. */
+  get place(): Parent | undefined {
+    const turn = this.#turn
+    if (!turn) return undefined
+    const open = [...turn.tools.values()].filter(({ step }) => step.open)
+    return open.length === 1 && open[0] ? open[0].step : turn.step
+  }
+
   /**
    * A prompt reached the agent. It starts a turn, except when the agent is in the middle of one: then
-   * the prompt steers that turn. `synthetic` is a notice from opencode, such as the result of a
+   * the prompt steers that turn. `synthetic` is a notice from the host, such as the result of a
    * background agent, and goes on with the turn that caused it.
    */
   prompt(input: { at: number; text: string; synthetic?: boolean }): void {
@@ -186,7 +222,7 @@ export class Session {
     const step = this.#tracker.step(
       this.#parent,
       'agent_run',
-      this.#parent ? (agent ?? 'agent') : 'opencode',
+      this.#parent ? (agent ?? this.#tracker.name) : this.#tracker.name,
       at,
       {
         correlation: {
@@ -229,8 +265,9 @@ export class Session {
 
   modelStart(id: string, input: ModelStart): void {
     const turn = this.#active(input.at)
-    // opencode uses the same message again when it repeats a request that failed.
+    // A host can use the same message again when it repeats a request that failed.
     if (turn.models.has(id)) return
+    turn.failure = undefined
     turn.settled = false
     turn.working = true
     const step = this.#child('model_generation', input.name ?? MODEL_CALL, input.at, {
@@ -284,6 +321,7 @@ export class Session {
     const content = [...call.text.values()].join('\n\n')
     const reasoning = [...call.reasoning.values()].join('\n\n')
     if (content && call.step.span.name === MODEL_CALL) turn.answer = content
+    if (end.calls) call.calls.push(...end.calls)
     const output: Message = {
       role: 'assistant',
       content,
@@ -297,11 +335,12 @@ export class Session {
     })
   }
 
-  /** A model call that opencode makes beside the turn, such as the one that names the session. */
+  /** A model call that the host makes beside the turn, such as the one that names the session. */
   aside(
     name: string,
     input: ModelStart & ModelEnd & { from: number; output?: string },
   ): (output: string) => void {
+    const alone = this.#turn === undefined
     const step = this.#child('model_generation', name, input.from, {
       model: input.model,
       provider: input.provider,
@@ -310,6 +349,7 @@ export class Session {
       ...(input.output === undefined ? {} : { output: input.output }),
       ...usage(input.tokens, input.cost),
     })
+    if (alone) this.end(input.at)
     return (output) => step.set({ output })
   }
 
@@ -375,19 +415,22 @@ const MODEL_CALL = 'model_call'
 const FIRST_TOKEN = 'mcpd.time_to_first_token_ms'
 
 export class Tracker {
+  /** The name of the agent, which is the name of each trace. */
+  readonly name: string
   readonly client: Mcpd
   readonly project: Project
   /** Whether prompts, answers, tool data and error texts may leave the machine. */
   readonly content: boolean
   readonly #sessions = new Map<string, Session>()
 
-  constructor(client: Mcpd, project: Project, content: boolean) {
+  constructor(name: string, client: Mcpd, project: Project, content: boolean) {
+    this.name = name
     this.client = client
     this.project = project
     this.content = content
   }
 
-  step(parent: Step | undefined, kind: SpanKind, name: string, at: number, fields: Partial<Span>): Step {
+  step(parent: Parent | undefined, kind: SpanKind, name: string, at: number, fields: Partial<Span>): Step {
     return new Step(this, parent, kind, name, at, fields)
   }
 
@@ -428,7 +471,7 @@ function usage(tokens: Tokens | undefined, cost: number | undefined): Partial<Sp
   }
   return {
     usage: total,
-    // opencode says 0 when it has no price for a model. Without a cost, mcpd uses its own price book.
+    // The host says 0 when it has no price for a model. Without a cost, mcpd uses its own price book.
     ...(cost ? { cost: { currency: 'USD', totalCost: cost, isEstimated: false } } : {}),
   }
 }

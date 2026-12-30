@@ -33,8 +33,8 @@ interface Extra {
 }
 
 export async function setup(ctx: Context): Promise<() => Promise<void>> {
-  const { client, content, guard, close } = connect(ctx.options, ctx.app.version, warn)
-  const tracker = new Tracker(client, new Project(ctx.location.directory), content)
+  const { client, content, guard, close } = connect('opencode', ctx.options, ctx.app.version, warn)
+  const tracker = new Tracker('opencode', client, new Project(ctx.location.directory), content)
   const recorder = new Recorder(tracker, ctx.location)
   const stop = new AbortController()
 

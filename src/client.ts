@@ -1,6 +1,6 @@
 import { Mcpd } from 'mcpd-sdk'
 
-/** The options of the plugin entry in opencode.json. Each one wins over its environment variable. */
+/** The settings of the user. Each one wins over its environment variable. */
 export interface Options {
   /** Where mcpd is. `MCPD_ENDPOINT`, or http://localhost:4317. */
   endpoint?: string
@@ -12,18 +12,19 @@ export interface Options {
   content?: boolean
 }
 
-/** How long opencode may wait for the last spans when it stops. */
+/** How long the host may wait for the last spans when it stops. */
 const EXIT_LIMIT_MS = 2_000
 
 export interface Connection {
   client: Mcpd
   content: boolean
-  /** Runs a piece of the plugin. A fault of the plugin must never reach opencode, and one line is enough. */
+  /** Runs a piece of our code. A fault in it must never reach the host, and one line is enough. */
   guard: (work: () => void) => void
   close: () => Promise<void>
 }
 
 export function connect(
+  name: string,
   options: Record<string, unknown>,
   version: string | undefined,
   warn: (line: string) => void,
@@ -36,7 +37,7 @@ export function connect(
     ...(apiKey ? { apiKey } : {}),
     ...(project ? { project } : {}),
     ...(content === undefined ? {} : { capturePayloads: content }),
-    serviceName: 'opencode',
+    serviceName: name,
     ...(version ? { serviceVersion: version } : {}),
     // A prompt can be some megabytes, and the daemon refuses a request over 32 MiB.
     batchSize: 4,
@@ -76,7 +77,7 @@ export function connect(
 function read(options: Record<string, unknown>, warn: (line: string) => void): Options {
   const text = (name: 'endpoint' | 'apiKey' | 'project') => {
     const value = options[name]
-    // opencode puts an empty string where `{env:NAME}` or `{file:path}` finds nothing.
+    // A placeholder that finds nothing gives an empty string.
     if (value === undefined || value === '') return {}
     if (typeof value === 'string') return { [name]: value.trim() }
     warn(`mcpd ignores the option "${name}": it must be a string`)

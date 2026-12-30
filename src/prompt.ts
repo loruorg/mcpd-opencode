@@ -22,7 +22,7 @@ export type PromptInput = Omit<Prompt, 'parameters'> & { earlier_messages?: numb
 /**
  * The prompts of one turn. Each model call of an agent is sent the whole session again, so a turn of
  * fifty calls would store it fifty times. The first call holds the full prompt. A later one holds the
- * messages that are new, and says how many came before them. When opencode changed the earlier
+ * messages that are new, and says how many came before them. When the host changed the earlier
  * messages, the full prompt is recorded again.
  */
 export class PromptHistory {

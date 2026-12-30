@@ -30,8 +30,8 @@ export async function server(input: PluginInput, options: PluginOptions = {}): P
       .log({ body: { service: 'mcpd', level: 'warn', message: line } })
       .catch(() => undefined)
   }
-  const { client, content, guard, close } = connect(options, undefined, warn)
-  const recorder = new Recorder(new Tracker(client, new Project(input.directory), content))
+  const { client, content, guard, close } = connect('opencode', options, undefined, warn)
+  const recorder = new Recorder(new Tracker('opencode', client, new Project(input.directory), content))
   return {
     event: async ({ event }) => guard(() => recorder.event(event)),
     'chat.message': async (_, { message, parts }) => guard(() => recorder.prompt(message, parts)),
