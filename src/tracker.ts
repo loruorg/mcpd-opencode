@@ -108,6 +108,8 @@ interface Turn {
   tools: Map<string, { step: Step; call: ModelCall | undefined }>
   /** The model has given its last answer, so the next prompt is a new turn. */
   settled: boolean
+  /** Work goes on. opencode can say more than once that it stopped, and only the first time counts. */
+  working: boolean
   answer?: string
   failure?: Failure | undefined
   lastAt: number
@@ -170,6 +172,7 @@ export class Session {
     const turn = this.#turn
     if (turn && (input.synthetic || !turn.settled)) {
       turn.settled = false
+      turn.working = true
       return
     }
     if (turn?.step.open) this.end(turn.lastAt)
@@ -204,6 +207,7 @@ export class Session {
       models: new Map(),
       tools: new Map(),
       settled: false,
+      working: true,
       lastAt: at,
     }
     return this.#turn
@@ -226,8 +230,9 @@ export class Session {
   modelStart(id: string, input: ModelStart): void {
     const turn = this.#active(input.at)
     // opencode uses the same message again when it repeats a request that failed.
-    if (turn.models.get(id)?.step.open) return
+    if (turn.models.has(id)) return
     turn.settled = false
+    turn.working = true
     const step = this.#child('model_generation', input.name ?? 'model_call', input.at, {
       model: input.model,
       provider: input.provider,
@@ -353,11 +358,12 @@ export class Session {
   /** The agent stopped working. A later notice can go on with the turn, which then ends again. */
   end(at: number, failure?: Failure): void {
     const turn = this.#turn
-    if (!turn) return
+    if (!turn?.working) return
     const reason = failure ?? turn.failure
     for (const { step } of [...turn.models.values(), ...turn.tools.values()])
       if (step.open) step.end(at, reason ?? { kind: 'interrupted', message: 'interrupted', cancelled: true })
     turn.settled = true
+    turn.working = false
     turn.failure = undefined
     turn.step.end(at, reason, turn.answer === undefined ? {} : { output: turn.answer })
   }
@@ -404,6 +410,8 @@ function time(at: number): string {
 function usage(tokens: Tokens | undefined, cost: number | undefined): Partial<Span> {
   if (!tokens) return {}
   const { input, output, reasoning, cache } = tokens
+  // A request that failed has counts of zero, which are not a measurement.
+  if (input + output + reasoning + cache.read + cache.write === 0) return {}
   const total: TokenUsage = {
     inputTokens: input + cache.read + cache.write,
     outputTokens: output + reasoning,
