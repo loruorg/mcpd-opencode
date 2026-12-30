@@ -4,7 +4,10 @@ A plugin that records what [opencode](https://opencode.ai) does in [mcpd](https:
 trace with the model calls, the tool calls, the shell output, the file changes and the sub-agents, and with the
 tokens, the time and the cost of each step.
 
-![A run of opencode in mcpd](store/run.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="store/run-dark.png" />
+  <img alt="A run of opencode in mcpd: six model calls and five tool calls on one timeline, with the edit that fixes a failing test open beside it" src="store/run.png" />
+</picture>
 
 mcpd is open source. You run it yourself as one binary, or use the hosted version. Model calls do not pass through
 it, so opencode keeps working when mcpd is down.
