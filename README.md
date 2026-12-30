@@ -33,7 +33,7 @@ With opencode 1, add it to `~/.config/opencode/opencode.json`:
 }
 ```
 
-Send a prompt in opencode, then open http://localhost:4317.
+Send a prompt in opencode, then open http://localhost:4317/app.
 
 ## Settings
 
