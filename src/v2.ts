@@ -33,7 +33,7 @@ interface Extra {
 }
 
 export async function setup(ctx: Context): Promise<() => Promise<void>> {
-  const { client, content, close } = connect(ctx.options, ctx.app.version, warn)
+  const { client, content, guard, close } = connect(ctx.options, ctx.app.version, warn)
   const tracker = new Tracker(client, new Project(ctx.location.directory), content)
   const recorder = new Recorder(tracker, ctx.location)
   const stop = new AbortController()
@@ -52,15 +52,6 @@ export async function setup(ctx: Context): Promise<() => Promise<void>> {
     stop.abort()
     await reading
     await close()
-  }
-}
-
-/** A fault of the plugin must never reach opencode. */
-function guard(work: () => void): void {
-  try {
-    work()
-  } catch (error) {
-    warn(`mcpd: could not record a step: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 

@@ -18,6 +18,8 @@ const EXIT_LIMIT_MS = 2_000
 export interface Connection {
   client: Mcpd
   content: boolean
+  /** Runs a piece of the plugin. A fault of the plugin must never reach opencode, and one line is enough. */
+  guard: (work: () => void) => void
   close: () => Promise<void>
 }
 
@@ -25,9 +27,10 @@ export function connect(
   options: Record<string, unknown>,
   version: string | undefined,
   warn: (line: string) => void,
-) {
+): Connection {
   const { endpoint, apiKey, project, content } = read(options, warn)
   let reported: number | undefined
+  let faulty = false
   const client: Mcpd = new Mcpd({
     ...(endpoint ? { endpoint } : {}),
     ...(apiKey ? { apiKey } : {}),
@@ -51,6 +54,14 @@ export function connect(
   return {
     client,
     content: content ?? !/^(0|false|no|off)$/i.test(process.env.MCPD_CAPTURE_PAYLOADS ?? ''),
+    guard: (work) => {
+      try {
+        work()
+      } catch (error) {
+        if (!faulty) warn(`mcpd: could not record a step: ${messageOf(error)}`)
+        faulty = true
+      }
+    },
     close: async () => {
       let timer: NodeJS.Timeout | undefined
       const limit = new Promise((resolve) => {
@@ -59,7 +70,7 @@ export function connect(
       await Promise.race([client.shutdown(), limit])
       clearTimeout(timer)
     },
-  } satisfies Connection
+  }
 }
 
 function read(options: Record<string, unknown>, warn: (line: string) => void): Options {

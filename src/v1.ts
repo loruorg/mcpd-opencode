@@ -30,29 +30,21 @@ export async function server(input: PluginInput, options: PluginOptions = {}): P
       .log({ body: { service: 'mcpd', level: 'warn', message: line } })
       .catch(() => undefined)
   }
-  const { client, content, close } = connect(options, undefined, warn)
+  const { client, content, guard, close } = connect(options, undefined, warn)
   const recorder = new Recorder(new Tracker(client, new Project(input.directory), content))
-  /** A fault of the plugin must never reach opencode. */
-  const guard = async (work: () => void) => {
-    try {
-      work()
-    } catch (error) {
-      warn(`mcpd: could not record a step: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
   return {
-    event: ({ event }) => guard(() => recorder.event(event)),
-    'chat.message': (_, { message, parts }) => guard(() => recorder.prompt(message, parts)),
-    'experimental.chat.messages.transform': (_, { messages }) => guard(() => recorder.messages(messages)),
-    'experimental.chat.system.transform': ({ sessionID }, { system }) =>
+    event: async ({ event }) => guard(() => recorder.event(event)),
+    'chat.message': async (_, { message, parts }) => guard(() => recorder.prompt(message, parts)),
+    'experimental.chat.messages.transform': async (_, { messages }) =>
+      guard(() => recorder.messages(messages)),
+    'experimental.chat.system.transform': async ({ sessionID }, { system }) =>
       guard(() => {
         if (sessionID) recorder.system(sessionID, system)
       }),
-    'chat.params': ({ sessionID, agent }, output) =>
+    'chat.params': async ({ sessionID, agent }, output) =>
       guard(() => {
         // The call that names a session runs beside the turn, and opencode reports nothing about it.
-        if (agent !== 'title')
-          recorder.request(sessionID, { ...output, seed: undefined }, output.maxOutputTokens)
+        if (agent !== 'title') recorder.request(sessionID, { ...output }, output.maxOutputTokens)
       }),
     dispose: close,
   }
