@@ -64,7 +64,7 @@ jobs:
           node-version: 24
       - run: npm install --prefix "$RUNNER_TEMP/opencode" opencode-linux-x64@latest @opencode/cli-linux-x64@latest
       # The checkout has no node_modules here, so opencode must install the package and its dependency.
-      - run: npm run test:opencode -- --test-name-pattern "records a turn with its model calls"
+      - run: npm run test:opencode
         env:
           OPENCODE_1: ${{ runner.temp }}/opencode/node_modules/opencode-linux-x64/bin/opencode
           OPENCODE_2: ${{ runner.temp }}/opencode/node_modules/@opencode/cli-linux-x64/bin/opencode

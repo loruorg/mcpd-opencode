@@ -241,11 +241,9 @@ for (const version of [1, 2] satisfies Version[]) {
       test('records the tools that a script calls', async () => {
         const { spans } = await run('[script] Run a script.', 2)
         const execute = only(of(spans, 'tool_call', 'execute'))
-        const nested = of(spans, 'tool_call').find((span) => span !== execute)
-        assert.ok(nested, JSON.stringify(execute))
-        assert.match(nested.name, /models/)
+        const nested = only(of(spans, 'tool_call', 'shell'))
         assert.equal(nested.parent_span_id, execute.span_id)
-        assert.match(JSON.stringify(nested.output), /stub-1/)
+        assert.match(JSON.stringify(nested.output), /nested/)
       })
 
       test('gives a queued prompt a trace of its own', async () => {
