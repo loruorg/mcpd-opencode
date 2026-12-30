@@ -71,15 +71,24 @@ export async function startOpencode(
     return text ? JSON.parse(text) : undefined
   }
   const at = (session: string) => `?directory=${encodeURIComponent(folders.get(session) ?? '')}`
-  await until(
-    () =>
-      call('GET', version === 2 ? '/api/session?limit=1' : '/session').then(
-        () => true,
-        () => false,
-      ),
-    'the server to answer',
-    60_000,
-  )
+  const stop = async () => {
+    const from = Date.now()
+    await exit(child)
+    const took = Date.now() - from
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    return took
+  }
+  const up = () =>
+    call('GET', version === 2 ? '/api/session?limit=1' : '/global/health').then(
+      () => true,
+      () => false,
+    )
+  try {
+    await until(up, 'the server to answer', 120_000)
+  } catch (error) {
+    await stop()
+    throw error
+  }
 
   return {
     folder: (name) => {
@@ -113,13 +122,7 @@ export async function startOpencode(
       else await call('POST', `/session/${session}/abort${at(session)}`)
     },
     log: () => readFileSync(join(home, '.local', 'share', 'opencode', 'log', 'opencode.log'), 'utf8'),
-    stop: async () => {
-      const from = Date.now()
-      await exit(child)
-      const took = Date.now() - from
-      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-      return took
-    },
+    stop,
   }
 }
 
