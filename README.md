@@ -98,8 +98,8 @@ it one with `opencode service set env MCPD_API_KEY <key>`.
 The prompts of an opencode session have the same thread id, so mcpd shows the session as one conversation. The cost is
 the one that opencode calculates. When opencode has no price for a model, mcpd uses its own price book.
 
-opencode 2 also reports the call that names a session and the tools that a Code Mode script calls. opencode 1 reports
-neither, so its traces do not have them.
+The traces of opencode 2 also have the call that names a session and the tools that a Code Mode script calls. Those of
+opencode 1 do not.
 
 Pictures and other files in a prompt are named and not sent.
 
