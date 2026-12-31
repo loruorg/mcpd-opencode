@@ -62,7 +62,7 @@ export async function setup(ctx: Context): Promise<() => Promise<void>> {
 function warn(line: string): void {
   console.warn(line)
   const file = join(
-    process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'),
+    process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'),
     'opencode/log/opencode.log',
   )
   try {
