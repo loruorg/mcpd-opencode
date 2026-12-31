@@ -36,6 +36,9 @@ With opencode 1, add it to `~/.config/opencode/opencode.json`:
 }
 ```
 
+The first start of opencode 1 with any plugin downloads a package of opencode, and the screen can stay empty meanwhile.
+If it is still empty after a few minutes, quit opencode and start it again.
+
 Send a prompt in opencode, then open http://localhost:4317/app.
 
 ## Settings
