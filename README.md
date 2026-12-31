@@ -99,7 +99,7 @@ it one with `opencode service set env MCPD_API_KEY <key>`.
   later call holds the messages that are new and the number of messages before them.
 - Each tool call: its input, its output or its error, the exit code of a command and the patch of a changed file.
 - A sub-agent, under the tool call that started it.
-- A prompt that you stop is `cancelled`. A step that fails is an error with its message.
+- A prompt that you stop is `cancelled`. A step that fails keeps its error, and mcpd marks it as failed. A failed tool call does not fail the run, because the model reads the error and goes on.
 
 The prompts of an opencode session have the same thread id, so mcpd shows the session as one conversation. The cost is
 the one that opencode calculates. When opencode has no price for a model, mcpd uses its own price book.
