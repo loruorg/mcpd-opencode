@@ -49,7 +49,10 @@ function position(messages: ChatMessage[]): { tag: string; round: number } {
   return { tag, round: messages.slice(index + 1).filter((item) => item.tool_calls?.length).length }
 }
 
-/** The tools for shell, files and agents have other names in version 1 and version 2 of opencode. */
+/**
+ * The tools for shell, files and agents have other names in version 1 and version 2 of opencode. The
+ * commands work in a POSIX shell and in PowerShell, which opencode uses on Windows.
+ */
 function script(tag: string, round: number, names: Set<string>): Reply {
   const two = names.has('shell')
   const shell = (command: string): Call => ({
@@ -80,7 +83,7 @@ function script(tag: string, round: number, names: Set<string>): Reply {
       { calls: [{ name: 'read', args: file('/no/such/file.txt') }] },
       { text: 'The file is not there.' },
     ],
-    exit: [{ calls: [shell('echo broken >&2; exit 3')] }, { text: 'The command failed.' }],
+    exit: [{ calls: [shell(`node -e "console.error('broken')"; exit 3`)] }, { text: 'The command failed.' }],
     agent: [{ calls: [agent('[hello] Greet the parent.')] }, { text: 'The agent is done.' }],
     script: [
       {

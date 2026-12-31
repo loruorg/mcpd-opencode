@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { EOL } from 'node:os'
 import { after, before, describe, type TestContext, test } from 'node:test'
 import { type Opencode, startOpencode, until, type Version } from './opencode.ts'
 import { type Receiver, startReceiver, type WireSpan } from './receiver.ts'
@@ -98,7 +99,7 @@ for (const version of [1, 2] satisfies Version[]) {
 
       const [shell, write] = of(spans, 'tool_call') as [WireSpan, WireSpan]
       assert.equal((shell.input as { command: string }).command, 'echo listed')
-      assert.equal(shell.output, 'listed\n')
+      assert.equal(shell.output, `listed${EOL}`)
       assert.equal(shell.attributes?.exit_code, 0)
       assert.equal(shell.parent_span_id, root.span_id)
       assert.equal(write.name, 'write')
@@ -120,7 +121,7 @@ for (const version of [1, 2] satisfies Version[]) {
     test('records tools that run at the same time', async () => {
       const { spans } = await run('[parallel] Go.', 2)
       const [one, two] = of(spans, 'tool_call') as [WireSpan, WireSpan]
-      assert.deepEqual([one.output, two.output].sort(), ['one\n', 'two\n'])
+      assert.deepEqual([one.output, two.output].sort(), [`one${EOL}`, `two${EOL}`])
       assert.ok(two.start_time < (one.end_time ?? ''))
     })
 
@@ -128,7 +129,7 @@ for (const version of [1, 2] satisfies Version[]) {
       const { spans } = await run('[missing] Read it.', 2)
       const read = only(of(spans, 'tool_call'))
       assert.equal(read.status, 'ok', 'the model reads the error, so the run goes on')
-      assert.match(read.error?.message ?? '', /File not found: \/no\/such\/file\.txt/)
+      assert.match(read.error?.message ?? '', /File not found: .*[\\/]no[\\/]such[\\/]file\.txt/)
       assert.equal(spans.find((span) => span.is_root)?.status, 'ok')
     })
 
@@ -335,7 +336,7 @@ for (const version of [1, 2] satisfies Version[]) {
       }
       await host.stop()
       const sent = mcpd.bodies.join('\n')
-      for (const text of ['Keep this secret', 'I wrote the note', 'echo listed', 'note.txt', 'no/such'])
+      for (const text of ['Keep this secret', 'I wrote the note', 'echo listed', 'note.txt', 'file.txt'])
         assert.ok(!sent.includes(text), `${text} was sent`)
       const spans = mcpd.spans()
       assert.ok(spans.every((span) => span.input === undefined && span.output === undefined))

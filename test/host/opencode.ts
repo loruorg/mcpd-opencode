@@ -1,5 +1,6 @@
 // Runs a real opencode server of either version, in a home folder of its own.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import {
   cpSync,
   existsSync,
@@ -14,6 +15,7 @@ import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { environment } from './environment.ts'
 
 export type Version = 1 | 2
 
@@ -55,9 +57,7 @@ export async function startOpencode(
   const child = spawn(binary, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
     cwd: home,
     env: {
-      PATH: process.env.PATH ?? '',
-      TMPDIR: process.env.TMPDIR ?? '/tmp',
-      HOME: home,
+      ...environment(home),
       XDG_CONFIG_HOME: join(home, '.config'),
       XDG_DATA_HOME: join(home, '.local', 'share'),
       XDG_CACHE_HOME: join(home, '.cache'),
@@ -69,6 +69,8 @@ export async function startOpencode(
       ...env,
     },
     stdio: ['ignore', 'ignore', 'ignore'],
+    // On Windows this gives it a console of its own, which `interrupt` needs.
+    windowsHide: true,
   })
   const url = `http://127.0.0.1:${port}`
   const folders = new Map<string, string>()
@@ -90,11 +92,11 @@ export async function startOpencode(
   const at = (session: string) => `?directory=${encodeURIComponent(folders.get(session) ?? '')}`
   // Without this, a test that fails before it stops opencode would keep the test process alive.
   child.unref()
-  process.once('exit', () => child.kill('SIGKILL'))
+  const kill = () => child.kill('SIGKILL')
+  process.once('exit', kill)
+  child.once('exit', () => process.off('exit', kill))
   const stop = async () => {
-    const from = Date.now()
-    await exit(child)
-    const took = Date.now() - from
+    const took = await exit(child)
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     return took
   }
@@ -206,16 +208,29 @@ function freePort(): Promise<number> {
   })
 }
 
-function exit(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
-  return new Promise((done) => {
-    const force = setTimeout(() => child.kill('SIGKILL'), 20_000)
-    child.once('exit', () => {
-      clearTimeout(force)
-      done()
-    })
+/** Gives the milliseconds from the interrupt to the end of the process. */
+async function exit(child: ChildProcess): Promise<number> {
+  if (child.exitCode !== null || child.signalCode !== null) return 0
+  const ended = once(child, 'exit')
+  const from = await interrupt(child)
+  const force = setTimeout(() => child.kill('SIGKILL'), 20_000)
+  await ended
+  clearTimeout(force)
+  return Date.now() - from
+}
+
+/** Does what Ctrl+C does, and gives the time of it. */
+async function interrupt(child: ChildProcess): Promise<number> {
+  if (process.platform !== 'win32') {
     child.kill('SIGINT')
-  })
+    return Date.now()
+  }
+  const file = join(import.meta.dirname, 'interrupt.ps1')
+  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, String(child.pid)]
+  const keyboard = spawn('powershell.exe', args, { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true })
+  const [line] = (await Promise.race([once(keyboard.stdout, 'data'), once(keyboard, 'exit')])) as unknown[]
+  if (!(line instanceof Buffer)) throw new Error('interrupt.ps1 did not press Ctrl+C')
+  return Date.now()
 }
 
 export async function until(test: () => boolean | Promise<boolean>, what: string, limit = 30_000) {
